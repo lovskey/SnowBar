@@ -1,0 +1,24 @@
+{
+  "name": "snowbar",
+  "private": true,
+  "version": "1.0.1",
+  "description": "Tauri 2 pixel snow overlay for the Windows taskbar",
+  "type": "module",
+  "scripts": {
+    "assets": "node scripts/prepare-assets.mjs",
+    "decor": "node scripts/prepare-decor.mjs",
+    "icon": "node scripts/make-icon.mjs && tauri icon .install/icon-source.png -o src-tauri/icons",
+    "serve": "node scripts/serve.mjs 5178",
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "build:app": "tauri build --no-bundle",
+    "package": "tauri build && node scripts/package-dist.mjs",
+    "package:app": "tauri build --no-bundle && node scripts/package-dist.mjs"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.0",
+    "jpeg-js": "^0.4.4",
+    "pngjs": "^7.0.0"
+  }
+}
