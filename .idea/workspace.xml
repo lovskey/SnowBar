@@ -6,7 +6,9 @@
   <component name="ChangeListManager">
     <list default="true" id="2d37f917-bd8e-4ae6-925f-5dea27afbc47" name="更改" comment="更新彩灯闪烁功能">
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/README.md" beforeDir="false" afterPath="$PROJECT_DIR$/README.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/dist/SnowBar.exe" beforeDir="false" afterPath="$PROJECT_DIR$/dist/SnowBar.exe" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/css/overlay.css" beforeDir="false" afterPath="$PROJECT_DIR$/src/css/overlay.css" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/js/snow-engine.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/js/snow-engine.js" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />

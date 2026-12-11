@@ -1,4 +1,4 @@
-/**
+﻿/**
  * SnowEngine —— 像素风任务栏雪景渲染引擎（v3：吸附任务栏 + 高清精灵 + 可点击雪球）
  *
  * 分层：
@@ -122,8 +122,8 @@ const DOZER_BLADE_ART = DOZER_W / (2 * PIX) - 1;
  * 满油能连续工作多久（分钟）：每次加满油在 [MIN, MAX] 之间随机。
  * 想快速看到「没油停车 → 按住加油枪 3 秒」的效果，把这两个数改小即可（比如 1 和 2）。
  */
-const DOZER_FUEL_MIN_MINUTES = 120;
-const DOZER_FUEL_MAX_MINUTES = 300;
+const DOZER_FUEL_MIN_MINUTES = 30;
+const DOZER_FUEL_MAX_MINUTES = 240;
 /** 按住加油枪多久能加满（秒） */
 const FUEL_HOLD_SECONDS = 1;
 /** 加油站图标的显示宽度（CSS 像素）：小图标，立在车顶 */
@@ -405,6 +405,8 @@ export class SnowEngine {
     this.ballSeq = 0;
     this.dozerCooldown = this.preview ? 4.5 : 10;
     this.smokeTimer = 0;
+    /** 行走时履带两侧飞溅的发射计时（和铲刀前的大飞溅分开计时） */
+    this.trackSprayTimer = 0;
     this.decorTimer = 0;
 
     this.softDot = makeSoftDot(64);
@@ -688,6 +690,7 @@ export class SnowEngine {
     this.splashes = [];
     this.bursts = [];
     this.smoke = [];
+    this.trackSprayTimer = 0;
     this.snowballs = [];
     this.sparkles = [];
     this.sparkleAcc = 0;
@@ -1188,6 +1191,7 @@ export class SnowEngine {
     this.spray = [];
     this.splashes = [];
     this.smoke = [];
+    this.trackSprayTimer = 0;
     this.sparkles = [];
     this.sparkleAcc = 0;
     this.dozerCooldown = this.preview ? 3.5 : 10;
@@ -1575,7 +1579,10 @@ export class SnowEngine {
     }
     if (this.smoke.length > 160) this.smoke.splice(0, this.smoke.length - 160);
 
-    if (!pushing || !this.fctx) return;
+    if (!this.fctx) return;
+    // 行走时（推雪 / 倒车）前后两端的履带接地点都在踢雪；停下（pause）不溅
+    if (d.phase === 'push' || d.phase === 'back') this.emitTrackSpray(d, dt);
+    if (!pushing) return;
 
     const bladeArtX = d.x + d.dir * DOZER_BLADE_ART;
     const groundCss = this.baseY();
@@ -1615,6 +1622,71 @@ export class SnowEngine {
         max: 0.95,
         r: rand(1.2, 2.4),
         chunk: true,
+      });
+    }
+    if (this.spray.length > 260) this.spray.splice(0, this.spray.length - 260);
+  }
+
+  /**
+   * 推土机行走时车体两侧的履带飞溅：推雪和倒车都算，从前后两个履带接地点
+   * 把雪往外踢起来。比铲刀前的大飞溅小得多——颗粒细、只在车体两侧一小圈，
+   * 停下来（pause）就不再冒，倒车时也照样有。
+   */
+  emitTrackSpray(d, dt) {
+    this.trackSprayTimer -= dt;
+    if (this.trackSprayTimer > 0) return;
+    this.trackSprayTimer = rand(0.045, 0.095);
+
+    const groundCss = this.baseY();
+    const cx = d.x * PIX;
+    // 车身两端的履带接地点：side = -1 / +1 对应车头、车尾（左右翻转不影响）
+    for (const side of [-1, 1]) {
+      const ex = cx + side * DOZER_W * 0.42;
+      // 从雪面冒出来，雪有厚度时也是在雪面上方飞，不会埋在雪里
+      const surface = clamp(this.cssH - this.surfaceHeightAt(ex) * PIX, 0, groundCss);
+      const n = Math.random() < 0.5 ? 2 : 1;
+      for (let i = 0; i < n; i++) {
+        this.spray.push({
+          x: ex + rand(-4, 4),
+          y: surface - rand(0.5, 3),
+          // 往车外两侧踢：和履带碾过去的方向一致，不会糊在车身上
+          vx: side * rand(12, 46) + rand(-8, 8),
+          vy: rand(-120, -55),
+          life: rand(0.24, 0.5),
+          max: 0.5,
+          r: rand(1, 2.8),
+          big: Math.random() < 0.24,
+          chunk: Math.random() < 0.26,
+        });
+      }
+      // 偶尔带一小团雪雾，让履带压过的地方有一点体积感
+      if (Math.random() < 0.22) {
+        this.spray.push({
+          x: ex + rand(-5, 5),
+          y: surface - rand(1, 4),
+          vx: side * rand(4, 18),
+          vy: rand(-36, -10),
+          life: rand(0.26, 0.52),
+          max: 0.52,
+          r: rand(2.2, 4.6),
+          dust: true,
+        });
+      }
+    }
+    // 车底中间也补一粒，让飞溅围着车体一小圈，而不是只有两个点
+    if (Math.random() < 0.6) {
+      const mx = cx + rand(-DOZER_W * 0.3, DOZER_W * 0.3);
+      const surface = clamp(this.cssH - this.surfaceHeightAt(mx) * PIX, 0, groundCss);
+      this.spray.push({
+        x: mx,
+        y: surface - rand(0.5, 3),
+        vx: rand(-22, 22),
+        vy: rand(-92, -40),
+        life: rand(0.22, 0.45),
+        max: 0.45,
+        r: rand(0.8, 2.1),
+        big: Math.random() < 0.2,
+        chunk: Math.random() < 0.24,
       });
     }
     if (this.spray.length > 260) this.spray.splice(0, this.spray.length - 260);
@@ -1740,8 +1812,9 @@ export class SnowEngine {
 
     // 图层顺序（z-index 见 overlay.css）：
     //   decor(1) → dozer(1，DOM 靠后) → snow(2) → flakes(4)
-    // 推土机永远在雪地图层后面，雪面盖住履带和下半身、只露出车顶；
-    // 它仍压在装饰上面，从树/雪人前面开过去时不会互相裁切。
+    // 推土机和雪球都画在 dozer 这一层：永远在雪地图层后面，雪面盖住履带、
+    // 下半身和雪球陷进雪里的那一截；它们仍压在装饰上面，从树/雪人前面
+    // 开过去时不会互相裁切。
     // 加油站图标/进度条画在最上面的雪花层，推土机被雪埋住时也看得见。
     if (cctx) {
       cctx.clearRect(0, 0, this.cssW, this.cssH);
@@ -1755,6 +1828,9 @@ export class SnowEngine {
       dctx.globalAlpha = this.settings.opacity;
       // 推土机开走之后，已经喷出来的尾气还要飘一会儿
       if (this.dozer) this.drawDozer(dctx);
+      // 雪球也画在雪的图层下面：球陷进雪里的下半截会被雪面盖住，
+      // 不会像贴纸一样整个浮在雪堆和铲刀前面
+      this.drawSnowballs(dctx);
       this.drawSmoke(dctx);
       dctx.globalAlpha = 1;
     }
@@ -1767,9 +1843,9 @@ export class SnowEngine {
     if (!cctx) this.drawDecor(fctx);
     if (!dctx) {
       if (this.dozer) this.drawDozer(fctx);
+      this.drawSnowballs(fctx);
       this.drawSmoke(fctx);
     }
-    this.drawSnowballs(fctx);
     this.drawBursts(fctx);
     fctx.globalAlpha = 1;
 
