@@ -1,4 +1,4 @@
-﻿/**
+/**
  * SnowEngine —— 像素风任务栏雪景渲染引擎（v3：吸附任务栏 + 高清精灵 + 可点击雪球）
  *
  * 分层：
@@ -123,7 +123,7 @@ const DOZER_BLADE_ART = DOZER_W / (2 * PIX) - 1;
  * 想快速看到「没油停车 → 按住加油枪 3 秒」的效果，把这两个数改小即可（比如 1 和 2）。
  */
 const DOZER_FUEL_MIN_MINUTES = 30;
-const DOZER_FUEL_MAX_MINUTES = 240;
+const DOZER_FUEL_MAX_MINUTES = 180;
 /** 按住加油枪多久能加满（秒） */
 const FUEL_HOLD_SECONDS = 1;
 /** 加油站图标的显示宽度（CSS 像素）：小图标，立在车顶 */
@@ -168,14 +168,16 @@ const GROUND_INSET = 1;
  */
 const DEPOSIT_KERNEL = [0.05, 0.11, 0.19, 0.3, 0.19, 0.11, 0.05];
 /**
- * 雪球：出生时很小，随推土机“推行的时间”一点点滚大。
+ * 雪球：出生时很小，随推土机推雪的距离一点点滚大。
  * 单位都是 CSS 像素 / 每秒。
  * r 是半径：SNOWBALL_MAX = 32 → 最大直径 64px（旧版 16 → 直径 32px）。
  */
 const SNOWBALL_START = 2.2;
 const SNOWBALL_MAX = 32;
-// 滚满的时间是上一版的两倍：2.2 → 32px 约需 23 秒
+// 参考推速（dozerSpeed = 1，默认档）下 2.2 → 32px 约需 23 秒；
+// 推得越快，单位时间滚过的雪越多，球长得越快（按推速等比缩放）。
 const SNOWBALL_GROW = 1.3;
+const SNOWBALL_GROW_REF_SPEED = 35;
 
 /** 从档位表里随机取一个缩放到素材上 */
 const pickScale = (scales) => scales[(Math.random() * scales.length) | 0];
@@ -398,6 +400,8 @@ export class SnowEngine {
     this.smoke = [];
     this.decorList = [];
     this.snowballs = [];
+    /** 全屏展示：雪花铺满整块屏幕 */
+    this.fullscreen = false;
     /** 雪地表面的闪光点（模拟雪晶反光），随积雪表面一起刷新 */
     this.sparkles = [];
     this.sparkleAcc = 0;
@@ -645,7 +649,8 @@ export class SnowEngine {
     this.ctx.imageSmoothingEnabled = false;
 
     if (this.flakeCanvas || this.dozerCanvas || this.decorCanvas) {
-      const dpr = clamp(window.devicePixelRatio || 1, 1, 2.5);
+      // 全屏时画布本来就很大，不再按 DPR 放大，省一大截填充像素
+      const dpr = this.fullscreen ? 1 : clamp(window.devicePixelRatio || 1, 1, 2.5);
       this.dpr = dpr;
       if (this.decorCanvas) this.decorCtx = this.prepareHiDpi(this.decorCanvas, dpr);
       if (this.dozerCanvas) this.dctx = this.prepareHiDpi(this.dozerCanvas, dpr);
@@ -754,7 +759,13 @@ export class SnowEngine {
 
   ensureFlakes(initial = false) {
     if (!this.W || !this.cssH) return;
-    const target = clamp(Math.round(this.settings.flakeCount * this.densityScale), 0, 900);
+    // 全屏时按屏幕高度把雪花数量放大一点，否则一整块屏幕会显得很稀
+    const areaScale = this.fullscreen ? clamp(this.cssH / 640, 1, 2) : 1;
+    const target = clamp(
+      Math.round(this.settings.flakeCount * this.densityScale * areaScale),
+      0,
+      900,
+    );
     while (this.flakes.length < target) this.flakes.push(this.makeFlake(initial));
     if (this.flakes.length > target) this.flakes.length = target;
   }
@@ -1017,7 +1028,7 @@ export class SnowEngine {
     }
   }
 
-  updateDozerBall(d, dt, advance = 0) {
+  updateDozerBall(d, dt, advance = 0, speed = SNOWBALL_GROW_REF_SPEED) {
     if (d.phase !== 'push') {
       this.detachDozerBall(d);
       return;
@@ -1025,8 +1036,9 @@ export class SnowEngine {
     if (!d.ball) d.ball = this.createSnowball(d);
     if (!d.ball) return;
     const bladeCss = (d.x + d.dir * DOZER_BLADE_ART) * PIX;
-    // 推行越久球越大：约 23 秒从 2.2px 滚到 32px（直径 64px）
-    d.ball.r = Math.min(SNOWBALL_MAX, d.ball.r + dt * SNOWBALL_GROW);
+    // 球变大的速度与推速成正比：推得越快，单位时间滚过的雪越多，球长得越快
+    const grow = SNOWBALL_GROW * (Math.max(0, speed) / SNOWBALL_GROW_REF_SPEED);
+    d.ball.r = Math.min(SNOWBALL_MAX, d.ball.r + dt * grow);
     // 球心始终在铲刀正前方，半径增大时向前滚
     d.ball.x = bladeCss + d.dir * (d.ball.r + 2);
     // 球底压在最底部那条线上，不会浮在半空；球很大时也保证完整落在画布内
@@ -1371,6 +1383,16 @@ export class SnowEngine {
     this.updateBursts(dt);
   }
 
+  /* ---------------- 全屏展示 ---------------- */
+
+  /** 切换全屏展示：雪花铺满整块屏幕 */
+  setFullscreen(on) {
+    const next = !!on;
+    if (next === this.fullscreen) return;
+    this.fullscreen = next;
+    this.ensureFlakes(true);
+  }
+
   updateFlakes(dt) {
     const s = this.settings;
     const wind = s.wind * 55;
@@ -1491,7 +1513,7 @@ export class SnowEngine {
       // 履带跟着实际推进距离滚动（素材空间里永远朝前）
       this.treadPhase += advance * 2.6;
       this.plow(d, advance);
-      this.updateDozerBall(d, dt, advance);
+      this.updateDozerBall(d, dt, advance, speed);
       this.emitDozerFx(d, dt, true);
       this.burstBallsHitByDozer(d);
 
@@ -1993,6 +2015,7 @@ export class SnowEngine {
     ctx.fill();
     ctx.fillStyle = 'rgba(118, 158, 198, 0.18)';
     ctx.fillRect(0, SH - 1, SW, 1);
+
   }
 
   drawDecor(ctx) {
@@ -2327,6 +2350,7 @@ export class SnowEngine {
       }
     }
 
+
     // 三层景深：先远后近，近处的雪花自然盖住远处的
     this.drawFlakeBand(fctx, alpha, -Infinity, 0.72);
     this.drawFlakeBand(fctx, alpha, 0.72, 1.18);
@@ -2335,22 +2359,42 @@ export class SnowEngine {
     fctx.globalAlpha = 1;
   }
 
+  /**
+   * 非全屏时，覆盖层只是任务栏上方的一条窗口。窗口上沿是硬边，
+   * 雪花从上面落进来会突然出现；这里给顶部留一段羽化高度，让雪花淡入。
+   * 全屏展示时雪花从屏幕顶部落下，不需要额外的羽化。
+   */
+  topFeather() {
+    if (this.fullscreen) return 0;
+    return clamp(this.cssH * 0.32, 18, 48);
+  }
+
   /** 按景深区间画一批雪花；下落越快的近景雪花被拉得越长（运动拖影） */
   drawFlakeBand(fctx, alpha, minDepth, maxDepth) {
+    const feather = this.topFeather();
     for (const f of this.flakes) {
       if (f.depth < minDepth || f.depth >= maxDepth) continue;
       if (f.y < -f.radius * 2 || f.y > this.cssH + f.radius) continue;
+
+      // 顶部羽化：越靠近覆盖层上沿越透明，落进窗口时是柔和地淡入
+      let fade = 1;
+      if (feather > 0) {
+        const t = clamp(f.y / feather, 0, 1);
+        fade = t * t * (3 - 2 * t);
+        if (fade <= 0.01) continue;
+      }
+
       const tw = 0.82 + 0.18 * Math.sin(this.time * f.twinkle + f.phase);
       const r = f.radius;
 
       if (r < 1.05) {
-        fctx.globalAlpha = alpha * f.alpha * tw;
+        fctx.globalAlpha = alpha * f.alpha * tw * fade;
         fctx.fillStyle = '#eaf6ff';
         fctx.fillRect(Math.round(f.x), Math.round(f.y), 1, 1);
         continue;
       }
 
-      fctx.globalAlpha = alpha * f.alpha * tw;
+      fctx.globalAlpha = alpha * f.alpha * tw * fade;
       if (f.blur) {
         fctx.drawImage(this.softBlur, f.x - r, f.y - r * 1.18, r * 2, r * 2.36);
         continue;
@@ -2360,7 +2404,7 @@ export class SnowEngine {
         fctx.save();
         fctx.translate(f.x, f.y);
         fctx.rotate(f.rot || 0);
-        fctx.globalAlpha = alpha * f.alpha * tw * 0.9;
+        fctx.globalAlpha = alpha * f.alpha * tw * fade * 0.9;
         fctx.drawImage(this.crystal, -r * 1.2, -r * 1.2, r * 2.4, r * 2.4);
         fctx.restore();
         continue;
@@ -2370,7 +2414,7 @@ export class SnowEngine {
       const stretch = 1 + Math.min(0.7, (f.vy || 0) * 0.0055);
       fctx.drawImage(base, f.x - r, f.y - r * stretch, r * 2, r * 2 * stretch);
       if (r > 3.2 && f.shape !== 'clump') {
-        fctx.globalAlpha = alpha * f.alpha * tw;
+        fctx.globalAlpha = alpha * f.alpha * tw * fade;
         fctx.fillStyle = '#ffffff';
         fctx.fillRect(Math.round(f.x), Math.round(f.y), 1, 1);
       }

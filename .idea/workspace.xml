@@ -7,8 +7,14 @@
     <list default="true" id="2d37f917-bd8e-4ae6-925f-5dea27afbc47" name="更改" comment="更新彩灯闪烁功能">
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/dist/SnowBar.exe" beforeDir="false" afterPath="$PROJECT_DIR$/dist/SnowBar.exe" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/css/overlay.css" beforeDir="false" afterPath="$PROJECT_DIR$/src/css/overlay.css" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/dist/SnowBar_1.0.0_x64-setup.exe" beforeDir="false" afterPath="$PROJECT_DIR$/dist/SnowBar_1.0.0_x64-setup.exe" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src-tauri/src/main.rs" beforeDir="false" afterPath="$PROJECT_DIR$/src-tauri/src/main.rs" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/css/settings.css" beforeDir="false" afterPath="$PROJECT_DIR$/src/css/settings.css" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/index.html" beforeDir="false" afterPath="$PROJECT_DIR$/src/index.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/js/overlay.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/js/overlay.js" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/js/settings.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/js/settings.js" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/src/js/snow-engine.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/js/snow-engine.js" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/js/store.js" beforeDir="false" afterPath="$PROJECT_DIR$/src/js/store.js" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
@@ -16,7 +22,7 @@
     <option name="LAST_RESOLUTION" value="IGNORE" />
   </component>
   <component name="EmbeddingIndexingInfo">
-    <option name="cachedIndexableFilesCount" value="17058" />
+    <option name="cachedIndexableFilesCount" value="44227" />
   </component>
   <component name="Git.Settings">
     <option name="RECENT_GIT_ROOT_PATH" value="$PROJECT_DIR$" />
@@ -88,6 +94,7 @@
       <workItem from="1796885231176" duration="28000" />
       <workItem from="1796961476869" duration="6973000" />
       <workItem from="1796971928847" duration="64000" />
+      <workItem from="1796978869960" duration="5524000" />
     </task>
     <task id="LOCAL-00001" summary="更新推土机加油功能">
       <option name="closed" value="true" />

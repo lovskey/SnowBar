@@ -28,6 +28,10 @@ const monitorHintEl = document.getElementById('monitorHint');
 const techHeightEl = document.getElementById('techHeight');
 const autostartToggle = document.getElementById('autostartToggle');
 const autostartHintEl = document.getElementById('autostartHint');
+const fullscreenBtn = document.getElementById('fullscreenBtn');
+const confirmDialog = document.getElementById('confirmDialog');
+const confirmOk = document.getElementById('confirmOk');
+const confirmCancel = document.getElementById('confirmCancel');
 
 /** Rust 侧返回的显示器快照：{ monitors, active, activeSource, count } */
 let monitorSnapshot = { monitors: [], active: '', activeSource: 'none', count: 0 };
@@ -142,12 +146,13 @@ let layoutRetry = 0;
  */
 async function pushOverlayLayout(force = false) {
   if (!canUseTauri) return;
-  const sig = `${settings.overlayHeight}|${settings.monitorKey || ''}`;
+  const sig = `${settings.overlayHeight}|${settings.monitorKey || ''}|${settings.fullscreenMode ? 1 : 0}`;
   if (!force && sig === appliedLayoutSig) return;
   try {
     const snap = await invoke('apply_overlay_layout', {
       height: settings.overlayHeight,
       monitorKey: settings.monitorKey || null,
+      fullscreen: !!settings.fullscreenMode,
     });
     if (snap && Array.isArray(snap.monitors) && snap.monitors.length) {
       appliedLayoutSig = sig;
@@ -365,7 +370,41 @@ function syncUI() {
   statusChip.classList.toggle('paused', !enabled);
   document.body.classList.toggle('is-paused', !enabled);
   fpsEl.textContent = enabled ? (lastFps == null ? '--' : String(lastFps)) : '--';
+  renderFullscreenButton();
   renderMonitors();
+}
+
+/* ---------------- 全屏展示（底部功能按钮） ---------------- */
+
+function renderFullscreenButton() {
+  if (!fullscreenBtn) return;
+  const on = !!settings.fullscreenMode;
+  fullscreenBtn.classList.toggle('on', on);
+  fullscreenBtn.title = on
+    ? '点击关闭全屏展示，回到任务栏上沿的一条雪'
+    : '雪花铺满整块屏幕，也会落在打开的窗口上';
+  fullscreenBtn.lastChild.textContent = on ? '退出全屏' : '全屏展示';
+}
+
+function setFullscreenMode(on, { toastOn = true } = {}) {
+  if (settings.fullscreenMode === on) return;
+  settings.fullscreenMode = on;
+  commit();
+  if (toastOn) toast(on ? '已开启全屏展示' : '已关闭全屏展示');
+}
+
+function openFullscreenConfirm() {
+  if (!confirmDialog) {
+    setFullscreenMode(true);
+    return;
+  }
+  confirmDialog.hidden = false;
+  confirmOk?.focus();
+}
+
+function closeFullscreenConfirm() {
+  if (confirmDialog) confirmDialog.hidden = true;
+  fullscreenBtn?.focus();
 }
 
 let persistTimer = 0;
@@ -432,6 +471,27 @@ function bindEvents() {
     toast('已重新检测显示器');
   });
 
+  // 底部「全屏展示」：开启前先弹性能提示
+  fullscreenBtn?.addEventListener('click', () => {
+    if (!canUseTauri) {
+      toast('浏览器预览模式下不可用');
+      return;
+    }
+    if (settings.fullscreenMode) {
+      setFullscreenMode(false);
+      return;
+    }
+    openFullscreenConfirm();
+  });
+  confirmOk?.addEventListener('click', () => {
+    closeFullscreenConfirm();
+    setFullscreenMode(true);
+  });
+  confirmCancel?.addEventListener('click', closeFullscreenConfirm);
+  confirmDialog?.addEventListener('pointerdown', (event) => {
+    if (event.target === confirmDialog) closeFullscreenConfirm();
+  });
+
   // 预览里也可以直接点雪球试爆开效果
   flakeCanvas.addEventListener('pointerdown', (event) => {
     const hit = engine.pickSnowball(event.offsetX, event.offsetY);
@@ -466,7 +526,13 @@ function bindEvents() {
   });
 
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') hide();
+    if (event.key === 'Escape') {
+      if (confirmDialog && !confirmDialog.hidden) {
+        closeFullscreenConfirm();
+        return;
+      }
+      hide();
+    }
   });
 
   bus.onmessage = (event) => {

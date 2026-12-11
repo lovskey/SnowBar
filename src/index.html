@@ -285,6 +285,9 @@
           托盘菜单：暂停 / 重置 / 推土机 / 退出
         </div>
         <div class="footer-actions">
+          <button class="btn small fullscreen-btn" id="fullscreenBtn" type="button" title="雪花铺满整块屏幕，也会落在打开的窗口上">
+            <span class="btn-dot gold"></span>全屏展示
+          </button>
           <button class="btn ghost small" id="hideBtnBottom" type="button">隐藏到托盘</button>
           <button class="btn danger small" id="quitBtn" type="button">退出</button>
         </div>
@@ -292,6 +295,17 @@
     </div>
 
     <div class="toast" id="toast"></div>
+
+    <div class="confirm" id="confirmDialog" hidden>
+      <div class="confirm-box" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+        <h3 id="confirmTitle">开启全屏展示？</h3>
+        <p>全屏效果会影响性能，是否确认开启</p>
+        <div class="confirm-actions">
+          <button class="btn ghost small" id="confirmCancel" type="button">取消</button>
+          <button class="btn small" id="confirmOk" type="button">确认开启</button>
+        </div>
+      </div>
+    </div>
     <script type="module" src="js/settings.js"></script>
   </body>
 </html>

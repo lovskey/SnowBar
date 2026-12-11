@@ -19,10 +19,10 @@ let appliedLayout = '';
 let lastHitsSig = '';
 
 function layoutSignature() {
-  return `${settings.overlayHeight}|${settings.monitorKey || ''}`;
+  return `${settings.overlayHeight}|${settings.monitorKey || ''}|${settings.fullscreenMode ? 1 : 0}`;
 }
 
-/** 把「高度 + 目标显示器」推给 Rust：Rust 负责把窗口贴到那台显示器的任务栏上沿。 */
+/** 把「高度 + 目标显示器 + 全屏展示」推给 Rust：Rust 负责把窗口贴到任务栏上沿或铺满整块屏幕。 */
 async function pushLayout(force = false) {
   if (!canInvoke) return;
   const sig = layoutSignature();
@@ -31,12 +31,16 @@ async function pushLayout(force = false) {
     await invoke('apply_overlay_layout', {
       height: settings.overlayHeight,
       monitorKey: settings.monitorKey || null,
+      fullscreen: !!settings.fullscreenMode,
     });
     appliedLayout = sig;
   } catch (err) {
     appliedLayout = '';
     console.warn('apply_overlay_layout failed', err);
   }
+}
+function syncFullscreenMode() {
+  engine.setFullscreen(!!settings.fullscreenMode);
 }
 
 /**
@@ -85,6 +89,7 @@ function applySettings(next, { persist = false, broadcast = false } = {}) {
   settings = normalizeSettings(next);
   engine.setSettings(settings);
   applyAlwaysOnTop();
+  syncFullscreenMode();
   if (persist) saveSettings(settings);
   if (broadcast) broadcastSettings();
   clearTimeout(layoutTimer);
@@ -194,6 +199,8 @@ async function boot() {
 }
 
 document.addEventListener('contextmenu', (event) => event.preventDefault());
-window.addEventListener('beforeunload', () => engine.destroy());
+window.addEventListener('beforeunload', () => {
+  engine.destroy();
+});
 
 boot();

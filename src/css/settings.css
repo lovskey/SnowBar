@@ -1189,3 +1189,62 @@ body.window-hidden::before {
 .content {
   scrollbar-gutter: stable;
 }
+
+/* ---------------- 全屏展示按钮 / 确认弹窗 ---------------- */
+
+/* 开启后按钮变成“已开启”的金色描边状态 */
+.fullscreen-btn.on {
+  border-color: #7a6420;
+  color: #ffe6a6;
+  background: linear-gradient(180deg, #2a2410, #1d1a0c);
+  box-shadow: 0 2px 0 #0d0b04;
+}
+
+.fullscreen-btn.on .btn-dot {
+  background: #ffd166;
+  box-shadow: 0 0 8px rgba(255, 209, 102, 0.95);
+}
+
+.confirm {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(3, 9, 17, 0.62);
+  backdrop-filter: blur(2px);
+}
+
+.confirm[hidden] {
+  display: none;
+}
+
+.confirm-box {
+  width: 300px;
+  padding: 16px 18px 14px;
+  border: 1px solid #2a5b7d;
+  background: linear-gradient(180deg, #0d2338, #081827);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(120, 200, 240, 0.06);
+}
+
+.confirm-box h3 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  color: #d8efff;
+}
+
+.confirm-box p {
+  margin: 0 0 14px;
+  font-size: 10.5px;
+  line-height: 1.6;
+  color: #93b6d2;
+}
+
+.confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}

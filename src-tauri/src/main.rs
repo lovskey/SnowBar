@@ -41,6 +41,8 @@ struct OverlayTarget(Mutex<OverlayTargetInner>);
 struct OverlayTargetInner {
     height: f64,
     monitor: Option<String>,
+    /// 全屏展示：覆盖层铺满整块可用区域，雪花才会从屏幕顶部往下落
+    fullscreen: bool,
 }
 
 impl Default for OverlayTargetInner {
@@ -48,6 +50,7 @@ impl Default for OverlayTargetInner {
         Self {
             height: DEFAULT_OVERLAY_HEIGHT,
             monitor: None,
+            fullscreen: false,
         }
     }
 }
@@ -82,6 +85,7 @@ struct MonitorSnapshot {
     active_source: String,
     count: usize,
     height: f64,
+    fullscreen: bool,
 }
 
 /// 开机自启状态，序列化后直接给设置面板用
@@ -147,11 +151,20 @@ fn plan_for(info: &MonitorInfo, height_css: f64) -> OverlayPlan {
     }
 }
 
+/// 全屏展示：铺满整块可用区域（底部仍然是任务栏上沿，雪花从屏幕顶部往下落）
+fn plan_fullscreen(info: &MonitorInfo) -> OverlayPlan {
+    OverlayPlan {
+        position: PhysicalPosition::new(info.work_x, info.work_y),
+        size: PhysicalSize::new(info.work_width.max(1), info.work_height.max(1)),
+    }
+}
+
 /// 识别显示器 → 选目标 → 算出窗口应该待的矩形
 fn resolve_layout(
     window: &WebviewWindow,
     height_css: f64,
     wanted: Option<&str>,
+    fullscreen: bool,
 ) -> (MonitorSnapshot, Option<OverlayPlan>) {
     let height = height_css.clamp(MIN_OVERLAY_HEIGHT, MAX_OVERLAY_HEIGHT);
     let monitors = window.available_monitors().unwrap_or_default();
@@ -177,7 +190,14 @@ fn resolve_layout(
     };
 
     let (active, plan) = match index.and_then(|i| infos.get(i)) {
-        Some(info) => (info.key.clone(), Some(plan_for(info, height))),
+        Some(info) => (
+            info.key.clone(),
+            Some(if fullscreen {
+                plan_fullscreen(info)
+            } else {
+                plan_for(info, height)
+            }),
+        ),
         None => (String::new(), None),
     };
 
@@ -188,6 +208,7 @@ fn resolve_layout(
             active_source: source.to_string(),
             count: 0,
             height,
+            fullscreen,
         },
         plan,
     )
@@ -219,7 +240,13 @@ fn read_target(app: &AppHandle) -> OverlayTargetInner {
         .unwrap_or_default()
 }
 
-fn snapshot_for(app: &AppHandle, height: f64, wanted: Option<&str>, apply: bool) -> MonitorSnapshot {
+fn snapshot_for(
+    app: &AppHandle,
+    height: f64,
+    wanted: Option<&str>,
+    fullscreen: bool,
+    apply: bool,
+) -> MonitorSnapshot {
     let Some(window) = app.get_webview_window(OVERLAY_LABEL) else {
         return MonitorSnapshot {
             monitors: Vec::new(),
@@ -227,9 +254,10 @@ fn snapshot_for(app: &AppHandle, height: f64, wanted: Option<&str>, apply: bool)
             active_source: "none".to_string(),
             count: 0,
             height,
+            fullscreen,
         };
     };
-    let (mut snapshot, plan) = resolve_layout(&window, height, wanted);
+    let (mut snapshot, plan) = resolve_layout(&window, height, wanted, fullscreen);
     if let Some(plan) = plan {
         apply_plan(&window, &plan, apply);
     }
@@ -309,15 +337,22 @@ fn build_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
 #[tauri::command]
 fn list_monitors(app: AppHandle) -> MonitorSnapshot {
     let target = read_target(&app);
-    snapshot_for(&app, target.height, target.monitor.as_deref(), false)
+    snapshot_for(
+        &app,
+        target.height,
+        target.monitor.as_deref(),
+        target.fullscreen,
+        false,
+    )
 }
 
-/// 前端唯一需要调用的布局命令：高度 + 目标显示器（None/"" = 主显示器）。
+/// 前端唯一需要调用的布局命令：高度 + 目标显示器（None/"" = 主显示器）+ 是否全屏展示。
 #[tauri::command]
 fn apply_overlay_layout(
     app: AppHandle,
     height: f64,
     monitor_key: Option<String>,
+    fullscreen: Option<bool>,
 ) -> MonitorSnapshot {
     let height = height.clamp(MIN_OVERLAY_HEIGHT, MAX_OVERLAY_HEIGHT);
     let wanted = monitor_key
@@ -328,17 +363,21 @@ fn apply_overlay_layout(
         if let Ok(mut guard) = state.0.lock() {
             guard.height = height;
             guard.monitor = wanted.clone();
+            if let Some(fullscreen) = fullscreen {
+                guard.fullscreen = fullscreen;
+            }
         }
     }
 
-    snapshot_for(&app, height, wanted.as_deref(), true)
+    let fullscreen = fullscreen.unwrap_or_else(|| read_target(&app).fullscreen);
+    snapshot_for(&app, height, wanted.as_deref(), fullscreen, true)
 }
 
 /// 兼容旧调用：只改高度，保留已选显示器。
 #[tauri::command]
 fn apply_overlay_height(app: AppHandle, height: f64) -> MonitorSnapshot {
     let target = read_target(&app);
-    apply_overlay_layout(app, height, target.monitor)
+    apply_overlay_layout(app, height, target.monitor, Some(target.fullscreen))
 }
 
 #[tauri::command]
@@ -521,6 +560,12 @@ fn started_with_autostart() -> bool {
 }
 
 fn main() {
+    // 覆盖层是透明置顶窗口、平时不在前台：关掉 WebView2 的后台节流，
+    // 否则定时器和渲染会被压到 1Hz 甚至更慢，拖动窗口时就会明显滞后。
+    std::env::set_var(
+        "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
+        "--disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows",
+    );
     tauri::Builder::default()
         // 状态必须在窗口之前注册：配置里的窗口在 setup 之前就创建，
         // 页面可能立刻调用命令（雪球命中 / 显示器查询），那时 state 必须已存在。
@@ -547,7 +592,7 @@ fn main() {
 
             if let Some(overlay) = app.get_webview_window(OVERLAY_LABEL) {
                 let target = read_target(&handle);
-                let (_snapshot, plan) = resolve_layout(&overlay, target.height, target.monitor.as_deref());
+                let (_snapshot, plan) = resolve_layout(&overlay, target.height, target.monitor.as_deref(), target.fullscreen);
                 if let Some(plan) = plan {
                     apply_plan(&overlay, &plan, true);
                 }
@@ -619,8 +664,12 @@ fn main() {
                     let Some(overlay) = watch_app.get_webview_window(OVERLAY_LABEL) else {
                         continue;
                     };
-                    let (mut snapshot, plan) =
-                        resolve_layout(&overlay, target.height, target.monitor.as_deref());
+                    let (mut snapshot, plan) = resolve_layout(
+                        &overlay,
+                        target.height,
+                        target.monitor.as_deref(),
+                        target.fullscreen,
+                    );
                     if let Some(plan) = plan {
                         apply_plan(&overlay, &plan, false);
                     }
