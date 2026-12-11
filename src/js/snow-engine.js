@@ -385,7 +385,6 @@ export class SnowEngine {
     this.H = 0;
     this.cssW = 0;
     this.cssH = 0;
-    this.dpr = 1;
     /** 积雪画布分辨率（CSS 像素）与每列雪面顶端坐标缓存 */
     this.SW = 0;
     this.SH = 0;
@@ -406,7 +405,6 @@ export class SnowEngine {
     this.sparkles = [];
     this.sparkleAcc = 0;
     this.dozer = null;
-    this.ballSeq = 0;
     this.dozerCooldown = this.preview ? 4.5 : 10;
     this.smokeTimer = 0;
     /** 行走时履带两侧飞溅的发射计时（和铲刀前的大飞溅分开计时） */
@@ -651,7 +649,6 @@ export class SnowEngine {
     if (this.flakeCanvas || this.dozerCanvas || this.decorCanvas) {
       // 全屏时画布本来就很大，不再按 DPR 放大，省一大截填充像素
       const dpr = this.fullscreen ? 1 : clamp(window.devicePixelRatio || 1, 1, 2.5);
-      this.dpr = dpr;
       if (this.decorCanvas) this.decorCtx = this.prepareHiDpi(this.decorCanvas, dpr);
       if (this.dozerCanvas) this.dctx = this.prepareHiDpi(this.dozerCanvas, dpr);
       if (this.flakeCanvas) this.fctx = this.prepareHiDpi(this.flakeCanvas, dpr);
@@ -803,7 +800,6 @@ export class SnowEngine {
     f.phase = rand(0, TAU);
     f.wobble = rand(0.5, 1.7);
     f.twinkle = rand(0.6, 1.8);
-    f.swayAmp = rand(0.7, 1.5);
     f.vx = 0;
     f.vy = 0;
     f.x = rand(0, this.cssW);
@@ -1007,11 +1003,9 @@ export class SnowEngine {
     const base = this.baseY();
     const r = SNOWBALL_START;
     const ball = {
-      id: ++this.ballSeq,
       x: bladeCss + d.dir * (r + 2),
       y: base - r * 0.93,
       r,
-      grow: true,
       /** 滚动角：球往前滚过的弧长 / 半径，用来让表面雪纹跟着转 */
       roll: 0,
       seed: rand(0, TAU),
@@ -1023,7 +1017,6 @@ export class SnowEngine {
 
   detachDozerBall(d) {
     if (d && d.ball) {
-      d.ball.grow = false;
       d.ball = null;
     }
   }

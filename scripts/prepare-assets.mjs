@@ -1,9 +1,8 @@
 // 素材处理：去除白色背景 + 去除右下角水印 + 像素化（模式降采样）
-// 输入：assets-src/*.jpg  输出：src/assets/*.png
+// 输入：assets-src/dozer-2.png  输出：src/assets/dozer.png
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import jpeg from 'jpeg-js';
 import { PNG } from 'pngjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -15,25 +14,11 @@ fs.mkdirSync(OUT, { recursive: true });
 fs.mkdirSync(WORK, { recursive: true });
 
 const SPRITES = [
-  { id: 'dozer',      file: 'dozer-2.png',    maxW: 52, maxH: 30, label: '推土机' },
-  { id: 'snowman-1',  file: 'snowman-1.jpg',  maxW: 36, maxH: 46, label: '雪人A' },
-  { id: 'snowman-2',  file: 'snowman-2.jpg',  maxW: 36, maxH: 46, label: '雪人B' },
-  { id: 'snowman-3',  file: 'snowman-3.png',  maxW: 36, maxH: 46, label: '雪人C' },
-  { id: 'tree-1',     file: 'tree-1.jpg',     maxW: 42, maxH: 56, label: '圣诞树A' },
-  { id: 'tree-2',     file: 'tree-2.jpg',     maxW: 42, maxH: 56, label: '圣诞树B' },
-  { id: 'tree-3',     file: 'tree-3.jpg',     maxW: 42, maxH: 56, label: '圣诞树C' },
-  { id: 'tree-4',     file: 'tree-4.png',     maxW: 42, maxH: 56, label: '圣诞树D' },
-  { id: 'tree-5',     file: 'tree-5.png',     maxW: 42, maxH: 56, label: '圣诞树E' },
+  { id: 'dozer', file: 'dozer-2.png', maxW: 52, maxH: 30, label: '推土机' },
 ];
 
 function decodeImage(file) {
-  const buf = fs.readFileSync(file);
-  if (/\.jpe?g$/i.test(file)) {
-    const img = jpeg.decode(buf, { useTArray: true, formatAsRGBA: true });
-    return { width: img.width, height: img.height, data: img.data };
-  }
-  const img = PNG.sync.read(buf);
-  return { width: img.width, height: img.height, data: img.data };
+  return PNG.sync.read(fs.readFileSync(file));
 }
 
 // ---------- 形态学：方形结构元素的可分离膨胀/腐蚀 ----------
@@ -99,7 +84,7 @@ function cutout(img) {
     const r = data[i * 4], g = data[i * 4 + 1], b = data[i * 4 + 2];
     const mn = Math.min(r, g, b), mx = Math.max(r, g, b);
     const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-    // JPEG 白底存在噪点，用亮度阈值 + 饱和度判定，避免把背景算进主体
+    // 白底素材边缘可能有噪点，用亮度阈值 + 饱和度判定，避免把背景算进主体
     candidate[i] = lum < 240 || mx - mn > 18 ? 1 : 0;
   }
   // 闭运算：先膨胀后腐蚀，封住描边上的细小缺口，防止背景泛洪漏入白色主体

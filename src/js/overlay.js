@@ -11,7 +11,6 @@ const flakeCanvas = document.getElementById('flakes');
 const dozerCanvas = document.getElementById('dozer');
 const decorCanvas = document.getElementById('decor');
 const engine = new SnowEngine(canvas, { preview: false, flakeCanvas, dozerCanvas, decorCanvas });
-window.__snowEngine = engine;
 
 let settings = loadSettings();
 let layoutTimer = 0;
@@ -143,7 +142,7 @@ listen?.('snowbar:monitors-changed', () => {
 });
 
 // 只有 Rust 在鼠标悬停到雪球 / 加油站图标上时才会让窗口接收鼠标。
-// 滑到图标上变成手形，按住 3 秒加满油；点中雪球就爆开。
+// 滑到图标上变成手形，按住 1 秒加满油；点中雪球就爆开。
 function endFuelHold() {
   engine.endFuelHold();
 }

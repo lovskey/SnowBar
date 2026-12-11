@@ -68,9 +68,13 @@ struct MonitorInfo {
     y: i32,
     width: u32,
     height: u32,
+    #[serde(skip)]
     work_x: i32,
+    #[serde(skip)]
     work_y: i32,
+    #[serde(skip)]
     work_width: u32,
+    #[serde(skip)]
     work_height: u32,
 }
 
@@ -83,9 +87,6 @@ struct MonitorSnapshot {
     active: String,
     /// pinned / primary / fallback / none
     active_source: String,
-    count: usize,
-    height: f64,
-    fullscreen: bool,
 }
 
 /// 开机自启状态，序列化后直接给设置面板用
@@ -206,9 +207,6 @@ fn resolve_layout(
             monitors: infos,
             active,
             active_source: source.to_string(),
-            count: 0,
-            height,
-            fullscreen,
         },
         plan,
     )
@@ -252,16 +250,12 @@ fn snapshot_for(
             monitors: Vec::new(),
             active: String::new(),
             active_source: "none".to_string(),
-            count: 0,
-            height,
-            fullscreen,
         };
     };
-    let (mut snapshot, plan) = resolve_layout(&window, height, wanted, fullscreen);
+    let (snapshot, plan) = resolve_layout(&window, height, wanted, fullscreen);
     if let Some(plan) = plan {
         apply_plan(&window, &plan, apply);
     }
-    snapshot.count = snapshot.monitors.len();
     snapshot
 }
 
@@ -373,24 +367,12 @@ fn apply_overlay_layout(
     snapshot_for(&app, height, wanted.as_deref(), fullscreen, true)
 }
 
-/// 兼容旧调用：只改高度，保留已选显示器。
-#[tauri::command]
-fn apply_overlay_height(app: AppHandle, height: f64) -> MonitorSnapshot {
-    let target = read_target(&app);
-    apply_overlay_layout(app, height, target.monitor, Some(target.fullscreen))
-}
-
 #[tauri::command]
 fn hide_settings(app: tauri::AppHandle) {
     if let Some(window) = app.get_webview_window(SETTINGS_LABEL) {
         let _ = window.hide();
         let _ = app.emit("snowbar:settings-hidden", ());
     }
-}
-
-#[tauri::command]
-fn open_settings(app: tauri::AppHandle) {
-    show_settings(&app);
 }
 
 #[tauri::command]
@@ -664,7 +646,7 @@ fn main() {
                     let Some(overlay) = watch_app.get_webview_window(OVERLAY_LABEL) else {
                         continue;
                     };
-                    let (mut snapshot, plan) = resolve_layout(
+                    let (snapshot, plan) = resolve_layout(
                         &overlay,
                         target.height,
                         target.monitor.as_deref(),
@@ -673,7 +655,6 @@ fn main() {
                     if let Some(plan) = plan {
                         apply_plan(&overlay, &plan, false);
                     }
-                    snapshot.count = snapshot.monitors.len();
 
                     let signature = snapshot
                         .monitors
@@ -698,11 +679,9 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             apply_overlay_layout,
-            apply_overlay_height,
             get_autostart,
             hide_settings,
             list_monitors,
-            open_settings,
             quit_app,
             set_autostart,
             set_overlay_always_on_top,

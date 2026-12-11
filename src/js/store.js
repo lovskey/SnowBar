@@ -3,7 +3,7 @@
 export const SETTINGS_KEY = 'snowbar.settings.v2';
 export const CHANNEL_NAME = 'snowbar.channel.v2';
 
-export const DEFAULT_SETTINGS = Object.freeze({
+const DEFAULT_SETTINGS = Object.freeze({
   enabled: true,
   /** 覆盖层所在显示器；空字符串 = 自动跟随主显示器 */
   monitorKey: '',

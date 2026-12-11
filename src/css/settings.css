@@ -1,16 +1,11 @@
 :root {
   --bg: #07101e;
-  --panel: #0b192b;
-  --panel-2: #0d2036;
   --line: #1c3854;
-  --line-2: #2a4c6e;
   --ink: #e9f6ff;
   --muted: #93b1ce;
-  --dim: #6585a5;
   --ice: #7ddcff;
   --ice-2: #46c2f5;
   --gold: #ffd166;
-  --red: #ff7183;
   --green: #5eead4;
   --mono: "Cascadia Mono", "JetBrains Mono", "Consolas", "Microsoft YaHei UI", monospace;
   --ui: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif;
@@ -138,16 +133,6 @@ img {
 
 .brand p span {
   color: var(--gold);
-}
-
-.badge {
-  font: 8.5px var(--mono);
-  letter-spacing: 1px;
-  color: var(--gold);
-  border: 1px solid rgba(255, 209, 102, 0.45);
-  background: rgba(255, 209, 102, 0.08);
-  padding: 2px 5px;
-  white-space: nowrap;
 }
 
 .titlebar-right {

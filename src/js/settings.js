@@ -33,8 +33,8 @@ const confirmDialog = document.getElementById('confirmDialog');
 const confirmOk = document.getElementById('confirmOk');
 const confirmCancel = document.getElementById('confirmCancel');
 
-/** Rust 侧返回的显示器快照：{ monitors, active, activeSource, count } */
-let monitorSnapshot = { monitors: [], active: '', activeSource: 'none', count: 0 };
+/** Rust 侧返回的显示器快照：{ monitors, active, activeSource } */
+let monitorSnapshot = { monitors: [], active: '', activeSource: 'none' };
 
 const engine = new SnowEngine(canvas, {
   preview: true,
@@ -48,7 +48,6 @@ const engine = new SnowEngine(canvas, {
     if (settings.enabled) fpsEl.textContent = String(fps);
   },
 });
-window.__snowEngine = engine;
 
 const bus = new BroadcastChannel(CHANNEL_NAME);
 
@@ -386,11 +385,11 @@ function renderFullscreenButton() {
   fullscreenBtn.lastChild.textContent = on ? '退出全屏' : '全屏展示';
 }
 
-function setFullscreenMode(on, { toastOn = true } = {}) {
+function setFullscreenMode(on) {
   if (settings.fullscreenMode === on) return;
   settings.fullscreenMode = on;
   commit();
-  if (toastOn) toast(on ? '已开启全屏展示' : '已关闭全屏展示');
+  toast(on ? '已开启全屏展示' : '已关闭全屏展示');
 }
 
 function openFullscreenConfirm() {
