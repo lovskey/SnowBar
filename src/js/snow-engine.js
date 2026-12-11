@@ -91,9 +91,10 @@ const ASSETS = {
     { src: 'assets/decor/cane-1.png', hCss: 32 },
     { src: 'assets/decor/cane-2.png', hCss: 32 },
   ],
+  // 每组彩灯两帧（亮 / 暗），由 drawDecorItem 按 LIGHT_FPS 轮播
   lights: [
-    { src: 'assets/decor/lights-1.png', hCss: 42 },
-    { src: 'assets/decor/lights-2.png', hCss: 42 },
+    { frames: ['assets/decor/lights-1-1.png', 'assets/decor/lights-1-2.png'], hCss: 42 },
+    { frames: ['assets/decor/lights-2-1.png', 'assets/decor/lights-2-2.png'], hCss: 42 },
   ],
 };
 const DOZER_ASSET = 'assets/dozer.png';
@@ -154,6 +155,8 @@ const OTHER_KINDS = [
   { kind: 'light', pool: 'lights', weight: 8, scales: [0.85, 1.0, 1.15] },
 ];
 const OTHER_WEIGHT_TOTAL = OTHER_KINDS.reduce((sum, k) => sum + k.weight, 0);
+/** 彩灯串轮播帧率：每组两帧，每秒切 2 帧（每 0.5 秒一帧） */
+const LIGHT_FPS = 2;
 /**
  * 推土机与雪球共用的落地基线：距覆盖层最底部的留白（CSS 像素）。
  * 它们不参与积雪高度图，永远贴着最底部走，不会被雪堆顶起来。
@@ -458,8 +461,10 @@ export class SnowEngine {
         poolNames.map(async (name) => {
           const list = await Promise.all(
             ASSETS[name].map(async (item) => {
-              const spr = await loadImage(item.src);
-              return { ...spr, hCss: item.hCss, kind: POOL_KIND[name] };
+              // 彩灯串的一个素材条目带多帧；其它装饰只有一张图
+              const sources = item.frames || [item.src];
+              const frames = await Promise.all(sources.map((src) => loadImage(src)));
+              return { ...frames[0], frames, hCss: item.hCss, kind: POOL_KIND[name] };
             }),
           );
           return [name, list];
@@ -1934,6 +1939,12 @@ export class SnowEngine {
       ? (Math.floor(this.time * 2 + d.bobPhase) & 1)
       : 0;
     const bob = bobFrame ? -d.bobAmp : 0;
+    // 彩灯串：每组两帧按 2fps 轮播，亮 / 暗交替形成闪烁；组内两帧尺寸一致
+    const lightFrames = d.kind === 'light' ? d.spr.frames : null;
+    const lightFrame = lightFrames && lightFrames.length > 1
+      ? Math.floor(this.time * LIGHT_FPS) % lightFrames.length
+      : 0;
+    const img = lightFrames ? lightFrames[lightFrame].img : d.spr.img;
     const cx = d.x * PIX;
     const w = d.wCss;
     const h = d.hCss;
@@ -1943,9 +1954,9 @@ export class SnowEngine {
     if (d.flip) {
       ctx.translate(cx, y);
       ctx.scale(-1, 1);
-      ctx.drawImage(d.spr.img, -w / 2, 0, w, h);
+      ctx.drawImage(img, -w / 2, 0, w, h);
     } else {
-      ctx.drawImage(d.spr.img, cx - w / 2, y, w, h);
+      ctx.drawImage(img, cx - w / 2, y, w, h);
     }
     ctx.restore();
   }

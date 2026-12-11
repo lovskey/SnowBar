@@ -44,8 +44,7 @@ const ITEMS = [
   { id: 'cookie-2', file: 'decor-cookie-2.png', kind: 'cookie', hCss: 36, label: '姜饼人-拿拐杖' },
   { id: 'cane-1', file: 'decor-cane-1.png', kind: 'cane', hCss: 32, label: '拐杖糖-绿蝴蝶结' },
   { id: 'cane-2', file: 'decor-cane-2.png', kind: 'cane', hCss: 32, label: '拐杖糖-红绿条纹' },
-  { id: 'lights-1', file: 'decor-lights-1.png', kind: 'light', hCss: 42, label: '彩灯串-十只灯' },
-  { id: 'lights-2', file: 'decor-lights-2.png', kind: 'light', hCss: 42, label: '彩灯串-六只灯' },
+  // 彩灯串不在这个脚本里：两组各两帧，由 scripts/prepare-lights.mjs 从 src/assets 生成
 ];
 
 /**

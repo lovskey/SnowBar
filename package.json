@@ -6,7 +6,8 @@
   "type": "module",
   "scripts": {
     "assets": "node scripts/prepare-assets.mjs",
-    "decor": "node scripts/prepare-decor.mjs",
+    "decor": "node scripts/prepare-decor.mjs && node scripts/prepare-lights.mjs",
+    "lights": "node scripts/prepare-lights.mjs",
     "fuel": "node scripts/prepare-fuel.mjs",
     "icon": "node scripts/make-icon.mjs && tauri icon .install/icon-source.png -o src-tauri/icons",
     "serve": "node scripts/serve.mjs 5178",
