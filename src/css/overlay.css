@@ -15,10 +15,10 @@ body {
 /*
  * 四个独立图层（z-index 由低到高）：
  *  1. decor-canvas  树 / 雪人素材（永远站在最底部，雪多了会被埋住）
- *  2. snow-canvas   像素积雪地形（画在素材之上，雪堆高起来就盖住素材）
- *  3. dozer-canvas  推土机 + 排烟（压在素材和雪地之上，从它们前面开过去）
- *  4. flake-canvas  雪球 / 雪雾 / 真实雪花（最前面的空气层）
- * 推土机只推雪，不会把素材顶起来；素材始终待在原位，雪太厚就把它埋了。
+ *     dozer-canvas  推土机 + 排烟（和素材同层，DOM 靠后所以压在素材上；雪地图层在它之上）
+ *  2. snow-canvas   像素积雪地形（永远盖在推土机和素材上，只露出车顶）
+ *  4. flake-canvas  雪球 / 雪雾 / 真实雪花 + 车顶加油站图标（最前面的空气层）
+ * 推土机始终在雪的图层后面；它只推雪，不会把素材顶起来，素材始终待在原位。
  */
 .snow-canvas,
 .decor-canvas,
@@ -43,9 +43,10 @@ body {
   z-index: 2;
 }
 
+/* 始终在雪地图层下面：雪面盖住履带和下半身，车顶和加油站图标仍然露出来 */
 .dozer-canvas {
   image-rendering: auto;
-  z-index: 3;
+  z-index: 1;
   pointer-events: none;
 }
 

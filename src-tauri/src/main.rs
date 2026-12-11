@@ -30,8 +30,9 @@ const AUTOSTART_VALUE_NAME: &str = "SnowBar";
 /// 开机自启时附加的参数：静默启动，不弹出设置面板
 const AUTOSTART_ARG: &str = "--autostart";
 
-/// 雪球的可点击区域（CSS 像素，相对于覆盖层窗口）
-struct SnowballHits(Mutex<Vec<(f64, f64, f64)>>);
+/// 需要鼠标接收事件的圆形区域（CSS 像素，相对于覆盖层窗口）：
+/// 雪球和没油时车顶的加油站图标都算，悬停到上面时临时关闭点击穿透。
+struct PointerHits(Mutex<Vec<(f64, f64, f64)>>);
 
 /// 覆盖层当前的目标：高度 + 想贴在哪台显示器上（None = 跟随主显示器）
 struct OverlayTarget(Mutex<OverlayTargetInner>);
@@ -359,11 +360,11 @@ fn quit_app(app: tauri::AppHandle) {
 }
 
 #[tauri::command]
-fn update_snowball_hits(app: tauri::AppHandle, balls: Vec<(f64, f64, f64)>) {
+fn update_pointer_hits(app: tauri::AppHandle, points: Vec<(f64, f64, f64)>) {
     // 窗口可能比 setup 更早收到页面调用，状态还没注册时直接忽略
-    if let Some(state) = app.try_state::<SnowballHits>() {
+    if let Some(state) = app.try_state::<PointerHits>() {
         if let Ok(mut guard) = state.0.lock() {
-            *guard = balls;
+            *guard = points;
         }
     }
 }
@@ -524,7 +525,7 @@ fn main() {
         // 状态必须在窗口之前注册：配置里的窗口在 setup 之前就创建，
         // 页面可能立刻调用命令（雪球命中 / 显示器查询），那时 state 必须已存在。
         .manage(OverlayTarget(Mutex::new(OverlayTargetInner::default())))
-        .manage(SnowballHits(Mutex::new(Vec::new())))
+        .manage(PointerHits(Mutex::new(Vec::new())))
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
             // 再次双击图标时，不启动第二个雪景，而是把设置面板叫到前面
             show_settings(app);
@@ -561,7 +562,7 @@ fn main() {
 
             build_tray(&handle)?;
 
-            // 只有鼠标悬停在雪球上时才临时接收点击，其余时间保持任务栏/桌面可点
+            // 只有鼠标悬停在雪球 / 加油站图标上时才临时接收鼠标，其余时间保持任务栏/桌面可点
             let hit_app = handle.clone();
             std::thread::spawn(move || {
                 let mut hovered = false;
@@ -584,9 +585,9 @@ fn main() {
                     let cx = (pt.x - pos.x) as f64 / scale;
                     let cy = (pt.y - pos.y) as f64 / scale;
 
-                    let hover = match hit_app.try_state::<SnowballHits>() {
+                    let hover = match hit_app.try_state::<PointerHits>() {
                         Some(state) => match state.0.lock() {
-                            Ok(balls) => balls.iter().any(|(x, y, r)| {
+                            Ok(points) => points.iter().any(|(x, y, r)| {
                                 let dx = cx - *x;
                                 let dy = cy - *y;
                                 dx * dx + dy * dy <= (r + 4.0) * (r + 4.0)
@@ -599,6 +600,11 @@ fn main() {
                     if hover != hovered {
                         hovered = hover;
                         let _ = overlay.set_ignore_cursor_events(!hover);
+                        // 鼠标离开命中区域时窗口会重新变透明：通知前端松手，
+                        // 避免按住加油枪拖出去之后还在偷偷计时
+                        if !hover {
+                            let _ = hit_app.emit("snowbar:pointer-left", ());
+                        }
                     }
                 }
             });
@@ -652,7 +658,7 @@ fn main() {
             set_autostart,
             set_overlay_always_on_top,
             started_with_autostart,
-            update_snowball_hits
+            update_pointer_hits
         ])
         .on_window_event(|window, event| {
             if window.label() == SETTINGS_LABEL {

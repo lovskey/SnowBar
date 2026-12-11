@@ -19,6 +19,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   dozerEnabled: true,
   dozerInterval: 22,
   dozerSpeed: 1,
+  /** 是否手动加油：开启后油箱会慢慢耗尽、停下等人加满；关闭则推土机一直运行 */
+  dozerManualRefuel: true,
   decorEnabled: true,
   /** 圣诞树数量（单独设置，最多 30 棵） */
   treeCount: 4,
@@ -64,6 +66,7 @@ export function normalizeSettings(raw = {}) {
   out.overlayHeight = Math.round(out.overlayHeight);
   out.alwaysOnTop = src.alwaysOnTop !== false;
   out.dozerEnabled = src.dozerEnabled !== false;
+  out.dozerManualRefuel = src.dozerManualRefuel !== false;
   out.decorEnabled = src.decorEnabled !== false;
   return out;
 }

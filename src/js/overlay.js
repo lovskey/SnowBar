@@ -40,11 +40,12 @@ async function pushLayout(force = false) {
 }
 
 /**
- * 把可点击雪球的位置同步给 Rust；Rust 轮询鼠标，只有悬停在雪球上时才关闭点击穿透。
+ * 把需要鼠标的圆形区域（雪球 + 加油站图标）同步给 Rust；Rust 轮询鼠标，
+ * 只有悬停在它们上面时才关闭点击穿透（鼠标也才能变成手形）。
  */
-function sendSnowballHits(force = false) {
+function sendPointerHits(force = false) {
   if (!canInvoke) return;
-  const hits = settings.enabled ? engine.getSnowballHits() : [];
+  const hits = settings.enabled ? engine.getPointerHits() : [];
   const arr = hits.map((h) => [
     Math.round(h.x * 10) / 10,
     Math.round(h.y * 10) / 10,
@@ -53,10 +54,10 @@ function sendSnowballHits(force = false) {
   const sig = JSON.stringify(arr);
   if (!force && sig === lastHitsSig) return;
   lastHitsSig = sig;
-  invoke('update_snowball_hits', { balls: arr }).catch(() => {});
+  invoke('update_pointer_hits', { points: arr }).catch(() => {});
 }
 
-setInterval(() => sendSnowballHits(), 120);
+setInterval(() => sendPointerHits(), 120);
 
 const bus = new BroadcastChannel(CHANNEL_NAME);
 
@@ -88,7 +89,7 @@ function applySettings(next, { persist = false, broadcast = false } = {}) {
   if (broadcast) broadcastSettings();
   clearTimeout(layoutTimer);
   layoutTimer = setTimeout(() => pushLayout(), 160);
-  sendSnowballHits(true);
+  sendPointerHits(true);
 }
 
 bus.onmessage = (event) => {
@@ -99,7 +100,7 @@ bus.onmessage = (event) => {
   } else if (msg.type === 'command') {
     if (msg.command === 'reset') {
       engine.resetSnow();
-      sendSnowballHits(true);
+      sendPointerHits(true);
     } else if (msg.command === 'dozer') {
       engine.triggerDozer();
     } else if (msg.command === 'respawnDecor') {
@@ -124,7 +125,7 @@ listen?.('snowbar:action', (event) => {
   } else if (action === 'reset') {
     engine.resetSnow();
     bus.postMessage({ type: 'command', command: 'reset' });
-    sendSnowballHits(true);
+    sendPointerHits(true);
   } else if (action === 'dozer') {
     engine.triggerDozer();
     bus.postMessage({ type: 'command', command: 'dozer' });
@@ -136,13 +137,48 @@ listen?.('snowbar:monitors-changed', () => {
   pushLayout(true);
 });
 
-// 只有 Rust 在鼠标悬停到雪球上时才会让窗口接收点击；点中雪球就爆开
+// 只有 Rust 在鼠标悬停到雪球 / 加油站图标上时才会让窗口接收鼠标。
+// 滑到图标上变成手形，按住 3 秒加满油；点中雪球就爆开。
+function endFuelHold() {
+  engine.endFuelHold();
+}
+
+window.addEventListener('pointermove', (event) => {
+  if (!settings.enabled) return;
+  const overFuel = !!engine.pickFuelIcon(event.clientX, event.clientY);
+  engine.setFuelHover(overFuel);
+  document.body.style.cursor = overFuel ? 'pointer' : '';
+  if (!overFuel) endFuelHold();
+});
+
 window.addEventListener('pointerdown', (event) => {
   if (!settings.enabled) return;
+  if (engine.pickFuelIcon(event.clientX, event.clientY) && engine.beginFuelHold()) {
+    // 按住加油枪：松开就重新计时，不能靠连点攒进度
+    event.preventDefault();
+    sendPointerHits(true);
+    return;
+  }
   const hit = engine.pickSnowball(event.clientX, event.clientY);
   if (!hit) return;
   engine.burstSnowball(hit);
-  sendSnowballHits(true);
+  sendPointerHits(true);
+});
+
+for (const type of ['pointerup', 'pointercancel', 'pointerleave', 'blur']) {
+  window.addEventListener(type, endFuelHold);
+}
+window.addEventListener('blur', () => {
+  engine.setFuelHover(false);
+  document.body.style.cursor = '';
+});
+
+// Rust 发现鼠标已经离开命中区域（窗口重新穿透）时也会通知一声：
+// 这时可能收不到 pointerup，必须把按住的加油枪松开
+listen?.('snowbar:pointer-left', () => {
+  endFuelHold();
+  engine.setFuelHover(false);
+  document.body.style.cursor = '';
 });
 
 async function boot() {

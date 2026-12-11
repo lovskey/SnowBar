@@ -20,6 +20,18 @@ const hash = (n) => {
   return s - Math.floor(s);
 };
 
+/** 圆角矩形路径（进度条的胶囊 / 圆柱外形用；不用 roundRect 以兼容旧 WebView2） */
+function roundedRectPath(ctx, x, y, w, h, radius) {
+  const r = Math.max(0, Math.min(radius, Math.min(w, h) / 2));
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
 /**
  * 雪面本身的起伏（美术像素）：几组低频雪脊叠在一起，雪线不是一条干净的直线。
  * 物理高度图和重置积雪共用，避免两处公式走样。
@@ -85,6 +97,8 @@ const ASSETS = {
   ],
 };
 const DOZER_ASSET = 'assets/dozer.png';
+/** 没油停车时出现在推土机顶部的加油站图标（用户提供的透明 PNG，scripts/prepare-fuel.mjs 预处理） */
+const FUEL_ASSET = 'assets/fuel-station.png';
 
 /** 素材池 → 装饰类别（雪人会上下跳，其它保持静止） */
 const POOL_KIND = {
@@ -100,6 +114,26 @@ const POOL_KIND = {
 const DOZER_W = 48;
 const DOZER_H = 30;
 const DOZER_BLADE_ART = DOZER_W / (2 * PIX) - 1;
+
+/* ---------------- 推土机油耗 ---------------- */
+
+/**
+ * 满油能连续工作多久（分钟）：每次加满油在 [MIN, MAX] 之间随机。
+ * 想快速看到「没油停车 → 按住加油枪 3 秒」的效果，把这两个数改小即可（比如 1 和 2）。
+ */
+const DOZER_FUEL_MIN_MINUTES = 120;
+const DOZER_FUEL_MAX_MINUTES = 300;
+/** 按住加油枪多久能加满（秒） */
+const FUEL_HOLD_SECONDS = 1;
+/** 加油站图标的显示宽度（CSS 像素）：小图标，立在车顶 */
+const FUEL_ICON_W = 20;
+/** 加油站图标每 0.5 秒在上下两帧之间跳一次（2 帧/秒） */
+const FUEL_ICON_BOB = 2.2;
+/**
+ * 每次出动至少带这么多秒的油：油量跨趟保留，避免上一趟刚好剩 0.1 秒、
+ * 下一趟刚露头就停在屏幕边缘。最多只补 20 秒，对 120–300 分钟的总时长没有影响。
+ */
+const DOZER_MIN_TRIP_FUEL = 20;
 
 /**
  * 圣诞树：数量单独设置（0–30 棵），每棵的品种 / 大小 / 朝向 / 位置都随机。
@@ -388,6 +422,23 @@ export class SnowEngine {
     this.treadCtx = null;
     this.treadPhase = 0;
 
+    /* ---- 推土机油耗 / 加油 ---- */
+    /**
+     * 当前油箱剩余运行时间（秒）。推土机离场后保留，只有加满油才会重置，
+     * 所以一箱油是跨越多趟作业慢慢用掉的。null = 还没初始化。
+     */
+    this.dozerFuel = null;
+    /** 加油枪显示尺寸（loadAssets 后按素材比例算高度） */
+    this.fuelIconW = FUEL_ICON_W;
+    this.fuelIconH = FUEL_ICON_W * 0.58;
+    /** 鼠标是否悬停在加油枪上（JS 指针事件写入，用来画一圈光晕） */
+    this.fuelHover = false;
+    /** 是否正按住加油枪，以及已经按住的秒数 */
+    this.fuelHolding = false;
+    this.fuelHold = 0;
+    /** 进度条当前显示值（0–1，松开后快速回落） */
+    this.fuelBar = 0;
+
     this.frame = this.frame.bind(this);
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(this.canvas);
@@ -402,7 +453,7 @@ export class SnowEngine {
 
   async loadAssets() {
     const poolNames = Object.keys(ASSETS);
-    const [pools, dozer] = await Promise.all([
+    const [pools, dozer, fuel] = await Promise.all([
       Promise.all(
         poolNames.map(async (name) => {
           const list = await Promise.all(
@@ -415,9 +466,12 @@ export class SnowEngine {
         }),
       ),
       loadImage(DOZER_ASSET),
+      loadImage(FUEL_ASSET),
     ]);
     this.sprites = Object.fromEntries(pools);
     this.sprites.dozer = dozer;
+    this.sprites.fuel = fuel;
+    this.fuelIconH = FUEL_ICON_W * (fuel.h / fuel.w);
     // 履带蒙版：从推土机素材里挑出深灰色的履带像素，用来画“转动的履带”
     this.trackMask = this.buildTrackMask(dozer.img);
     if (this.trackMask) {
@@ -505,6 +559,15 @@ export class SnowEngine {
     if (!next.dozerEnabled && this.dozer) {
       this.detachDozerBall(this.dozer);
       this.dozer = null;
+      this.resetFuelHold();
+    }
+
+    // 手动加油关掉 = 推土机一直运行：正停着等油的车立刻满油继续干活
+    if (!next.dozerManualRefuel) {
+      this.resetFuelHold();
+      if (this.dozer && this.dozer.phase === 'empty') this.refuelDozer(this.dozer, true);
+    } else if (!prev.dozerManualRefuel) {
+      this.ensureDozerFuel();
     }
 
     this.ensureFlakes();
@@ -1004,6 +1067,23 @@ export class SnowEngine {
       .map((b) => ({ x: b.x, y: b.y, r: b.r }));
   }
 
+  /**
+   * 需要接收鼠标的圆形区域（CSS 像素）：雪球 + 没油时车后的加油枪。
+   * Rust 侧拿它来判断什么时候临时关闭窗口的点击穿透，鼠标才能变成手形。
+   */
+  getPointerHits() {
+    const hits = this.getSnowballHits();
+    const g = this.fuelIconGeom();
+    if (g) {
+      hits.push({
+        x: g.cx,
+        y: (g.top + g.bottom) / 2,
+        r: Math.max(g.w, g.h) / 2 + 3,
+      });
+    }
+    return hits;
+  }
+
   pickSnowball(x, y) {
     let best = null;
     for (const b of this.snowballs) {
@@ -1095,6 +1175,9 @@ export class SnowEngine {
     }
     this.detachDozerBall(this.dozer);
     this.dozer = null;
+    this.dozerFuel = null;
+    this.resetFuelHold();
+    this.fuelHover = false;
     this.snowballs = [];
     this.bursts = [];
     this.spray = [];
@@ -1111,6 +1194,10 @@ export class SnowEngine {
 
   triggerDozer(dir = 0) {
     if (!this.ready || this.dozer || !this.sprites) return false;
+    this.ensureDozerFuel();
+    if (this.settings.dozerManualRefuel && this.dozerFuel < DOZER_MIN_TRIP_FUEL) {
+      this.dozerFuel = DOZER_MIN_TRIP_FUEL;
+    }
     const spr = this.sprites.dozer;
     const d = dir === 0 ? (Math.random() < 0.5 ? 1 : -1) : Math.sign(dir);
     const startX = d > 0 ? -spr.w / 2 - 8 : this.W + spr.w / 2 + 8;
@@ -1125,8 +1212,113 @@ export class SnowEngine {
       ball: null,
       /** 已经干了多久（秒）：尾气浓度随它慢慢升上来 */
       work: 0,
+      /** 因为没油停下时正在做什么（加满后从这里继续） */
+      resumePhase: null,
     };
     return true;
+  }
+
+  /* ---------------- 油耗 / 加油 ---------------- */
+
+  /** 随机一箱油的连续运行时长（秒） */
+  fuelTankSeconds() {
+    const lo = Math.min(DOZER_FUEL_MIN_MINUTES, DOZER_FUEL_MAX_MINUTES) * 60;
+    const hi = Math.max(DOZER_FUEL_MIN_MINUTES, DOZER_FUEL_MAX_MINUTES) * 60;
+    return rand(lo, hi);
+  }
+
+  /** 没初始化过油箱就先给一箱满油（关掉手动加油时不需要） */
+  ensureDozerFuel() {
+    if (!this.settings.dozerManualRefuel) return;
+    if (this.dozerFuel == null) this.dozerFuel = this.fuelTankSeconds();
+  }
+
+  resetFuelHold() {
+    this.fuelHolding = false;
+    this.fuelHold = 0;
+    this.fuelBar = 0;
+  }
+
+  /** 加油站图标的几何位置（CSS 像素）：立在推土机车顶正中，上下跳 */
+  fuelIconGeom() {
+    const d = this.dozer;
+    if (!d || d.phase !== 'empty' || !this.sprites?.fuel) return null;
+    const w = this.fuelIconW;
+    const h = this.fuelIconH;
+    // 2 帧/秒：每 0.5 秒切一次上下位置
+    const bob = (Math.floor(this.time * 2) & 1) ? -FUEL_ICON_BOB : 0;
+    const cx = clamp(d.x * PIX, w / 2 + 2, Math.max(w / 2 + 2, this.cssW - w / 2 - 2));
+    // 图钉尖端插进车顶 2px，看起来是“立”在车上；跳起来时离开车顶
+    const bottom = this.baseY() - DOZER_H + 2 + bob;
+    return { cx, top: bottom - h, bottom, w, h, bob };
+  }
+
+  /** 鼠标是否落在加油站图标上（比图标本身宽一点，方便点中） */
+  pickFuelIcon(x, y) {
+    const g = this.fuelIconGeom();
+    if (!g) return null;
+    if (x < g.cx - g.w / 2 - 5 || x > g.cx + g.w / 2 + 5) return null;
+    if (y < g.top - 5 || y > g.bottom + 5) return null;
+    return { x: g.cx, y: (g.top + g.bottom) / 2, r: Math.max(g.w, g.h) / 2 + 3 };
+  }
+
+  setFuelHover(over) {
+    this.fuelHover = !!over;
+  }
+
+  /** 鼠标按下加油枪：开始 3 秒倒计时（必须一直按住） */
+  beginFuelHold() {
+    if (!this.dozer || this.dozer.phase !== 'empty' || !this.settings.dozerManualRefuel) return false;
+    this.fuelHolding = true;
+    this.fuelHold = 0;
+    return true;
+  }
+
+  endFuelHold() {
+    if (!this.fuelHolding) return;
+    this.fuelHolding = false;
+    // 松开就从 0 重新开始，不能靠反复点按攒进度
+    this.fuelHold = 0;
+  }
+
+  /** 加满油：恢复没油前的动作继续干活（手动加油关掉时也走这里） */
+  refuelDozer(d, force = false) {
+    if (!d || d.phase !== 'empty') return false;
+    if (!force && !this.settings.dozerManualRefuel) return false;
+    this.dozerFuel = this.fuelTankSeconds();
+    d.phase = d.resumePhase || 'push';
+    d.resumePhase = null;
+    if (d.phase === 'pause') d.timer = Math.max(d.timer || 0, 0.7);
+    this.resetFuelHold();
+    this.fuelHover = false;
+    return true;
+  }
+
+  /** 油烧完：原地停车，车顶弹出加油站图标 */
+  stopForFuel(d) {
+    d.resumePhase = d.phase;
+    d.phase = 'empty';
+    this.detachDozerBall(d);
+    this.resetFuelHold();
+  }
+
+  updateEmptyDozer(d, dt) {
+    // 手动加油关掉了：不用等，直接满油继续跑
+    if (!this.settings.dozerManualRefuel) {
+      this.refuelDozer(d, true);
+      return;
+    }
+
+    if (this.fuelHolding) {
+      this.fuelHold = Math.min(FUEL_HOLD_SECONDS, this.fuelHold + dt);
+    } else {
+      this.fuelHold = 0;
+    }
+    const target = this.fuelHolding ? this.fuelHold / FUEL_HOLD_SECONDS : 0;
+    this.fuelBar += (target - this.fuelBar) * Math.min(1, dt * 16);
+    if (this.fuelBar < 0.002) this.fuelBar = 0;
+
+    if (this.fuelHold >= FUEL_HOLD_SECONDS) this.refuelDozer(d);
   }
 
   deposit(ix, strength = 1) {
@@ -1260,6 +1452,25 @@ export class SnowEngine {
     }
 
     const d = this.dozer;
+
+    // 没油停车：原地不动、被雪慢慢盖住，等玩家按住加油枪
+    if (d.phase === 'empty') {
+      this.updateEmptyDozer(d, dt);
+      return;
+    }
+
+    // 手动加油模式：推雪 / 停顿都算发动机在干活，每转一秒烧掉一秒油。
+    // 倒车离场不烧油：油刚好在倒车途中断掉的话，车会停在屏幕外，玩家根本看不到加油图标。
+    if (s.dozerManualRefuel && d.phase !== 'back') {
+      this.ensureDozerFuel();
+      this.dozerFuel -= dt;
+      if (this.dozerFuel <= 0) {
+        this.dozerFuel = 0;
+        this.stopForFuel(d);
+        return;
+      }
+    }
+
     const speed = 62 * s.dozerSpeed;
     const advance = speed * dt;
     // 推土机固定在同一高度，不再跟着雪堆上下浮动
@@ -1523,8 +1734,10 @@ export class SnowEngine {
     const fctx = this.fctx;
 
     // 图层顺序（z-index 见 overlay.css）：
-    //   1 像素雪地 → 2 树/雪人素材 → 3 推土机 → 4 雪球 / 雪雾 / 真实雪花
-    // 推土机单独一层且压在素材上面：它从树/雪人前面开过去，不会互相裁切。
+    //   decor(1) → dozer(1，DOM 靠后) → snow(2) → flakes(4)
+    // 推土机永远在雪地图层后面，雪面盖住履带和下半身、只露出车顶；
+    // 它仍压在装饰上面，从树/雪人前面开过去时不会互相裁切。
+    // 加油站图标/进度条画在最上面的雪花层，推土机被雪埋住时也看得见。
     if (cctx) {
       cctx.clearRect(0, 0, this.cssW, this.cssH);
       cctx.globalAlpha = this.settings.opacity;
@@ -1556,6 +1769,8 @@ export class SnowEngine {
     fctx.globalAlpha = 1;
 
     this.drawFlakes();
+    // 加油站图标和进度条画在最上层：推土机在雪后面时也能看到、点到
+    this.drawDozerFuel(fctx);
   }
 
   drawSnow(ctx) {
@@ -1578,7 +1793,7 @@ export class SnowEngine {
     }
     ctx.fill();
 
-    // 2) 贴地阴影：上端透明、下端略冷的整体渐变，用 source-atop 只染在雪毯上
+    // 2) 贴地阴影：上端透明、下端很淡的中性灰，用 source-atop 只染在雪毯上
     if (this.snowDepth) {
       ctx.save();
       ctx.globalCompositeOperation = 'source-atop';
@@ -1596,8 +1811,8 @@ export class SnowEngine {
       ctx.restore();
     }
 
-    // 3) 雪脊亮边 + 雪檐阴影：雪脊是亮的，下面压一道很淡的冷色，
-    //    让雪面有一点厚度；阴影按低频起伏断断续续，不是一条死板的蓝线。
+    // 3) 雪脊亮边 + 雪檐阴影：雪脊是亮的，下面压一道很淡的灰，
+    //    让雪面有一点厚度；阴影按低频起伏断断续续，不是一条死板的线。
     const crest = [];
     const lip = [];
     const grain = [];
@@ -1755,6 +1970,88 @@ export class SnowEngine {
     }
     ctx.restore();
     ctx.imageSmoothingEnabled = true;
+  }
+
+  /** 车顶的加油站图标 + 上方的加油进度条（只有没油停车时才画） */
+  drawDozerFuel(ctx) {
+    const g = this.fuelIconGeom();
+    if (!g) return;
+    const img = this.sprites.fuel.img;
+
+    ctx.imageSmoothingEnabled = true;
+    if (this.fuelHover) {
+      // 悬停时给图钉一圈很淡的白色外发光，配合手形光标
+      ctx.save();
+      ctx.shadowColor = 'rgba(255, 255, 255, 0.9)';
+      ctx.shadowBlur = 5;
+      ctx.drawImage(img, g.cx - g.w / 2, g.top, g.w, g.h);
+      ctx.restore();
+    } else {
+      ctx.drawImage(img, g.cx - g.w / 2, g.top, g.w, g.h);
+    }
+
+    if (this.fuelBar > 0) this.drawFuelBar(ctx, this.fuelBar);
+  }
+
+  /** 车顶上方的圆柱形进度条：按住加油站图标 3 秒，金色油柱把管子填满 */
+  drawFuelBar(ctx, t) {
+    const d = this.dozer;
+    if (!d) return;
+    const barW = 44;
+    const barH = 8;
+    const r = barH / 2;
+    const cx = clamp(d.x * PIX, barW / 2 + 2, Math.max(barW / 2 + 2, this.cssW - barW / 2 - 2));
+    // 固定在图标上方；不跟着 2fps 跳动，避免进度条抖
+    const x = Math.round(cx - barW / 2);
+    const y = Math.round(this.baseY() - DOZER_H - 1 - this.fuelIconH - 5 - barH);
+    const alpha = this.settings.opacity;
+
+    ctx.globalAlpha = alpha * 0.95;
+    // 深色外描边（胶囊）
+    ctx.fillStyle = 'rgba(10, 22, 36, 0.8)';
+    roundedRectPath(ctx, x - 1, y - 1, barW + 2, barH + 2, r + 1);
+    ctx.fill();
+
+    // 空槽：上亮下暗的竖直渐变，看起来是根圆管
+    const track = ctx.createLinearGradient(0, y, 0, y + barH);
+    track.addColorStop(0, 'rgba(255, 255, 255, 0.98)');
+    track.addColorStop(0.45, 'rgba(233, 241, 250, 0.96)');
+    track.addColorStop(1, 'rgba(196, 210, 226, 0.96)');
+    ctx.fillStyle = track;
+    roundedRectPath(ctx, x, y, barW, barH, r);
+    ctx.fill();
+
+    // 金色油柱：左右都是圆头，圆柱高光在中间偏上
+    const fillW = Math.max(0, Math.min(barW, barW * clamp(t, 0, 1)));
+    if (fillW > 0.5) {
+      const fw = Math.max(1, Math.round(fillW));
+      ctx.save();
+      roundedRectPath(ctx, x, y, fw, barH, Math.min(r, fw / 2));
+      ctx.clip();
+      const fuel = ctx.createLinearGradient(0, y, 0, y + barH);
+      fuel.addColorStop(0, '#ffe9a3');
+      fuel.addColorStop(0.22, '#ffd05a');
+      fuel.addColorStop(0.52, '#ffb02e');
+      fuel.addColorStop(0.82, '#f08a12');
+      fuel.addColorStop(1, '#c96b05');
+      ctx.fillStyle = fuel;
+      ctx.fillRect(x, y, fw, barH);
+      // 圆柱顶面的细高光 + 底部暗边
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
+      ctx.fillRect(x, y + 1, fw, 1.4);
+      ctx.fillStyle = 'rgba(120, 52, 0, 0.22)';
+      ctx.fillRect(x, y + barH - 1.6, fw, 1.6);
+      // 油柱推进时右侧有一点亮边，看起来像液面在走
+      ctx.fillStyle = 'rgba(255, 248, 210, 0.75)';
+      ctx.fillRect(Math.max(x, x + fw - 2), y + 1, 2, barH - 2);
+      ctx.restore();
+    }
+
+    // 管子顶部整体再来一道玻璃反光
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+    roundedRectPath(ctx, x + 2, y + 1, barW - 4, 1.6, 0.8);
+    ctx.fill();
+    ctx.globalAlpha = alpha;
   }
 
   /**

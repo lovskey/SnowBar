@@ -481,7 +481,7 @@ img {
   pointer-events: none;
 }
 
-/* 预览里的树/雪人、雪地、推土机、雪花同样分层：素材在最下面，雪会盖住它 */
+/* 预览里的树/雪人、雪地、推土机、雪花同样分层：推土机始终在雪地后面 */
 .preview-decor {
   image-rendering: auto;
   z-index: 3;
@@ -494,7 +494,7 @@ img {
 
 .preview-dozer {
   image-rendering: auto;
-  z-index: 5;
+  z-index: 3;
 }
 
 .preview-flakes {
